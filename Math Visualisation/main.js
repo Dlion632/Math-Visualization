@@ -300,107 +300,155 @@ const VectorApp = {
     },
 
     attachEvents() {
-        // pointer events for dragging point / panning
+        // which element listens to which event; each handler is a method below
         const canvas = this.elements.canvas;
 
+        // let the canvas receive touch drags instead of the browser scrolling or zooming the page
         canvas.style.touchAction = "none";
 
-        canvas.addEventListener("pointerdown", (ev) => {
-            canvas.setPointerCapture(ev.pointerId);
-            this.state.pointerId = ev.pointerId;
-            const world = this.clientToWorld(ev.clientX, ev.clientY);
-            // hit-test point by distance in CSS px
-            const dx = (world.x - this.state.point.x) * this.viewport.scale;
-            const dy = (world.y - this.state.point.y) * this.viewport.scale;
-            const distCss = Math.hypot(dx, dy);
-            if (distCss <= this.config.pointSize * 1.5) {
-                this.state.draggingPoint = true;
-            } else {
-                this.state.draggingPan = true;
-            }
-            this.state.lastPointer = { x: ev.clientX, y: ev.clientY };
-        });
+        canvas.addEventListener("pointerdown", (ev) => this.onPointerDown(ev));
+        window.addEventListener("pointermove", (ev) => this.onPointerMove(ev));
+        window.addEventListener("pointerup", (ev) => this.onPointerUp(ev));
+        window.addEventListener("pointercancel", () => this.onPointerCancel());
+        canvas.addEventListener("wheel", (ev) => this.onWheel(ev), { passive: false });
+        window.addEventListener("resize", () => this.onResize());
+    },
 
-        window.addEventListener("pointermove", (ev) => {
-            // ignore if not active pointer
-            if (this.state.pointerId !== ev.pointerId) return;
-            if (!this.state.draggingPoint && !this.state.draggingPan) return;
+    // ---- pointer: one drag is pointerdown -> pointermove ... -> pointerup or pointercancel
 
-            const last = this.state.lastPointer;
-            const dxClient = ev.clientX - last.x;
-            const dyClient = ev.clientY - last.y;
-            this.state.lastPointer = { x: ev.clientX, y: ev.clientY };
+    onPointerDown(ev) {
+        // keep receiving this pointer's events even when it leaves the canvas
+        this.elements.canvas.setPointerCapture(ev.pointerId);
+        this.state.pointerId = ev.pointerId;
 
-            if (this.state.draggingPoint) {
-                // move point to pointer world coordinates
-                const world = this.clientToWorld(ev.clientX, ev.clientY);
-                this.state.point.x = world.x;
-                this.state.point.y = world.y;
-                this.draw();
-            } else if (this.state.draggingPan) {
-                // pan viewport center by negative delta in world coordinates
-                // dxClient is CSS px; convert to world units by dividing by scale
-                const cssDx = dxClient;
-                const cssDy = dyClient;
-                this.viewport.center.x -= cssDx / this.viewport.scale;
-                this.viewport.center.y += cssDy / this.viewport.scale;
-                this.draw();
-            }
-        });
+        if (this.isNearPoint(ev.clientX, ev.clientY)) {
+            this.state.draggingPoint = true;
+        } else {
+            this.state.draggingPan = true;
+        }
+        this.state.lastPointer = { x: ev.clientX, y: ev.clientY };
+    },
 
-        window.addEventListener("pointerup", (ev) => {
-            if (this.state.pointerId !== ev.pointerId) return;
-            this.state.draggingPoint = false;
-            this.state.draggingPan = false;
-            try { canvas.releasePointerCapture(ev.pointerId); } catch (e) {}
-            this.state.pointerId = null;
-            this.state.lastPointer = null;
-        });
+    onPointerMove(ev) {
+        // ignore other pointers, and moves while nothing is being dragged
+        if (this.state.pointerId !== ev.pointerId) return;
+        if (!this.state.draggingPoint && !this.state.draggingPan) return;
 
-        window.addEventListener("pointercancel", () => {
-            this.state.draggingPoint = false;
-            this.state.draggingPan = false;
-            this.state.pointerId = null;
-            this.state.lastPointer = null;
-        });
+        const previousPointer = this.state.lastPointer;
 
-        // wheel zoom (zoom centered on cursor)
-        canvas.addEventListener("wheel", (ev) => {
-            ev.preventDefault();
+        // 1. how far the pointer moved since the previous event, in CSS px (canvas y grows downward)
+        const pointerMoveX = ev.clientX - previousPointer.x;
+        const pointerMoveY = ev.clientY - previousPointer.y;
+        this.state.lastPointer = { x: ev.clientX, y: ev.clientY };
 
-            const zoomIntensity = 0.0018; // tweak for comfortable zoom speed
-            // wheel deltaY: positive = scroll down (zoom out), negative = zoom in
-            const wheel = ev.deltaY;
-            const factor = Math.exp(-wheel * zoomIntensity);
+        if (this.state.draggingPoint) {
+            this.movePointTo(ev.clientX, ev.clientY);
+        } else {
+            this.panCamera(pointerMoveX, pointerMoveY);
+        }
+    },
 
-            const rect = canvas.getBoundingClientRect();
-            const cssX = ev.clientX - rect.left;
-            const cssY = ev.clientY - rect.top;
+    onPointerUp(ev) {
+        if (this.state.pointerId !== ev.pointerId) return;
+        this.endDrag();
+    },
 
-            // world coordinate under cursor before zoom
-            const before = this.screenToWorld({ x: cssX, y: cssY });
+    onPointerCancel() {
+        this.endDrag();
+    },
 
-            // apply scale clamp
-            const minScale = 0.02; // smallest CSS px per world unit
-            const maxScale = 200;  // largest
-            this.viewport.scale = Math.max(minScale, Math.min(maxScale, this.viewport.scale * factor));
+    endDrag() {
+        // the browser releases the pointer capture by itself after pointerup and pointercancel
+        this.state.draggingPoint = false;
+        this.state.draggingPan = false;
+        this.state.pointerId = null;
+        this.state.lastPointer = null;
+    },
 
-            // world coordinate under cursor after zoom should be same -> update center
-            const after = this.screenToWorld({ x: cssX, y: cssY });
+    isNearPoint(clientX, clientY) {
+        // distance between the press and the point, in CSS px
+        const world = this.clientToWorld(clientX, clientY);
+        const distanceX = (world.x - this.state.point.x) * this.viewport.scale;
+        const distanceY = (world.y - this.state.point.y) * this.viewport.scale;
+        return Math.hypot(distanceX, distanceY) <= this.config.pointSize * 1.5;
+    },
 
-            // shift center by (before - after)
-            this.viewport.center.x += (before.x - after.x);
-            this.viewport.center.y += (before.y - after.y);
+    movePointTo(clientX, clientY) {
+        const world = this.clientToWorld(clientX, clientY);
+        this.state.point.x = world.x;
+        this.state.point.y = world.y;
+        this.draw();
+    },
 
-            this.draw();
-        }, { passive: false });
+    panCamera(pointerMoveX, pointerMoveY) {
+        // (step 1, the pointer move, is measured in onPointerMove)
 
-        // window setupCanvas
-        window.addEventListener("resize", () => {
-            // small debounce (simple)
-            clearTimeout(this._resizeTimer);
-            this._resizeTimer = setTimeout(() => this.setupCanvas(), 50);
-        });
+        // 2. the same movement in world units (world y grows upward, so y flips)
+        const worldMoveX = pointerMoveX / this.viewport.scale;
+        const worldMoveY = -pointerMoveY / this.viewport.scale;
+
+        // 3. the camera moves the opposite way, so the world appears to follow the pointer
+        const cameraMoveX = -worldMoveX;
+        const cameraMoveY = -worldMoveY;
+
+        // 4. new camera = old camera + camera move
+        this.viewport.center.x = this.viewport.center.x + cameraMoveX;
+        this.viewport.center.y = this.viewport.center.y + cameraMoveY;
+
+        this.draw();
+    },
+
+    // ---- wheel: every wheel event is one complete zoom step
+
+    onWheel(ev) {
+        // stop the browser from scrolling the page (needs { passive: false } in attachEvents)
+        ev.preventDefault();
+
+        // 1. turn the wheel movement into a zoom factor
+        //    ev.deltaY: pixels scrolled in this event (negative = up, positive = down, about ±100 per mouse notch)
+        //    every pixel up multiplies the scale by zoomPerPixel once, every pixel down divides by it once:
+        //    n pixels up = zoomPerPixel multiplied n times = zoomPerPixel^n, n pixels down = zoomPerPixel^-n
+        const zoomPerPixel = 1.0018;
+        const zoomFactor = Math.pow(zoomPerPixel, -ev.deltaY);
+
+        // 2. where the pointer is on the canvas, in CSS px
+        const rect = this.elements.canvas.getBoundingClientRect();
+        const pointerX = ev.clientX - rect.left;
+        const pointerY = ev.clientY - rect.top;
+
+        this.zoomAtPointer(pointerX, pointerY, zoomFactor);
+    },
+
+    zoomAtPointer(pointerX, pointerY, zoomFactor) {
+        // 3. the world point at the pointer, converted with the OLD scale
+        const worldPointOldScale = this.screenToWorld({ x: pointerX, y: pointerY });
+
+        // 4. new scale, kept between the limits
+        const minScale = 0.02;
+        const maxScale = 200;
+        const newScale = this.viewport.scale * zoomFactor;
+        this.viewport.scale = Math.max(minScale, Math.min(maxScale, newScale));
+
+        // 5. the same pointer converted again: screenToWorld now uses the NEW scale (camera not moved yet)
+        const worldPointNewScale = this.screenToWorld({ x: pointerX, y: pointerY });
+
+        // 6. camera move that makes the pointer show worldPointOldScale again (old − new)
+        const cameraMoveX = worldPointOldScale.x - worldPointNewScale.x;
+        const cameraMoveY = worldPointOldScale.y - worldPointNewScale.y;
+
+        // 7. new camera = old camera + camera move
+        this.viewport.center.x = this.viewport.center.x + cameraMoveX;
+        this.viewport.center.y = this.viewport.center.y + cameraMoveY;
+
+        this.draw();
+    },
+
+    // ---- window resize
+
+    onResize() {
+        // wait until resizing pauses for 50 ms, then size the canvas again
+        clearTimeout(this._resizeTimer);
+        this._resizeTimer = setTimeout(() => this.setupCanvas(), 50);
     }
 };
 
