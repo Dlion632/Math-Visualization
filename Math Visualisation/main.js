@@ -169,20 +169,16 @@ const VectorApp = {
     },
 
     drawLabels() {
-        // draw numeric tick labels and axis titles using device-space fonts for crisp text
+        // numeric tick labels and axis titles, in CSS px like every other drawing
+        // (the dpr transform from setupCanvas turns them into bitmap pixels, so text stays sharp)
         const ctx = this.elements.ctx;
-        const dpr = this.state.dpr;
         const bounds = this.worldBounds();
         const g = this.config.worldGridSize;
         const buffer = 10; 
 
-        // switch to identity transform (device pixels)
         ctx.save();
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-
-        // fonts in device px (so multiply by dpr)
         ctx.fillStyle = this.config.labelColor;
-        ctx.font = `${14 * dpr}px "Segoe UI", system-ui, sans-serif`;
+        ctx.font = `14px "Segoe UI", system-ui, sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
 
@@ -191,9 +187,7 @@ const VectorApp = {
             const scr = this.worldToScreen({ x, y: 0 });
             // Only draw if within buffer
             if (scr.x > buffer && scr.x < this.state.cssWidth - buffer) {
-                const devX = scr.x * this.state.dpr;
-                const devY = scr.y * this.state.dpr;
-                ctx.fillText(String(x), devX, devY + 12 * this.state.dpr);
+                ctx.fillText(String(x), scr.x, scr.y + 12);
             }
         }
 
@@ -202,22 +196,20 @@ const VectorApp = {
             if (y === 0) continue;
             const scr = this.worldToScreen({ x: 0, y });
             if (scr.y > buffer && scr.y < this.state.cssHeight - buffer) {
-                const devX = scr.x * this.state.dpr;
-                const devY = scr.y * this.state.dpr;
-                ctx.fillText(String(y), devX + 18 * this.state.dpr, devY);
+                ctx.fillText(String(y), scr.x + 18, scr.y);
             }
         }
 
         // Axis titles
-        ctx.font = `bold ${16 * dpr}px "Segoe UI", system-ui, sans-serif`;
+        ctx.font = `bold 16px "Segoe UI", system-ui, sans-serif`;
         ctx.fillStyle = this.config.axisColor;
         // X title (bottom-right)
         const xt = this.worldToScreen({ x: bounds.right - g / 2, y: 0 });
-        ctx.fillText("X", xt.x * dpr, (xt.y - 22) * dpr);
+        ctx.fillText("X", xt.x, xt.y - 22);
 
         // Y title (top-left)
         const yt = this.worldToScreen({ x: 0, y: bounds.top - g / 2 });
-        ctx.fillText("Y", (yt.x - 16) * dpr, yt.y * dpr);
+        ctx.fillText("Y", yt.x - 16, yt.y);
 
         ctx.restore();
 
@@ -225,10 +217,9 @@ const VectorApp = {
 
     drawVector(from, to, color = this.config.vectorColor) {
         const ctx = this.elements.ctx;
-        // compute arrow properties in device pixels so it appears constant
-        const dpr = this.state.dpr;
-        const headDevicePx = 12;          // arrowhead size in device px
-        const headWorld = headDevicePx / (this.viewport.scale * dpr); // in world units
+        // arrowhead size in CSS px, like the point radius: the same size on every screen and at every zoom
+        const headCssPx = 12;
+        const headWorld = headCssPx / this.viewport.scale; // the same length in world units
         const angle = Math.atan2(to.y - from.y, to.x - from.x);
         const proj = headWorld * Math.cos(Math.PI / 6);
 
