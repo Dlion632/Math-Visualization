@@ -20,10 +20,6 @@ const VectorApp = {
         lastPointer: null,
         pointerId: null,
 
-        zoomLeft: 1,               // zoom factor still to apply (1 = nothing left)
-        zoomPointer: null,         // where the latest wheel event happened, in CSS px
-        zoomFrameRequested: false, // true while a zoomFrame() is waiting for the next frame
-
         cssWidth: 0,
         cssHeight: 0,
         dpr: 1
@@ -411,36 +407,7 @@ const VectorApp = {
         const pointerX = ev.clientX - rect.left;
         const pointerY = ev.clientY - rect.top;
 
-        // don't zoom all at once: add this wheel step to the zoom still to do,
-        // and let zoomFrame() spread it over the next few frames
-        this.state.zoomLeft = this.state.zoomLeft * zoomFactor;
-        this.state.zoomPointer = { x: pointerX, y: pointerY };
-        if (!this.state.zoomFrameRequested) {
-            this.state.zoomFrameRequested = true;
-            requestAnimationFrame(() => this.zoomFrame());
-        }
-    },
-
-    zoomFrame() {
-        // runs once per screen frame (about 60 times a second) while there is zoom left to do
-        this.state.zoomFrameRequested = false;
-        const pointer = this.state.zoomPointer;
-
-        // apply a quarter of the zoom still to do; factors multiply, so "a quarter" is the 4th root:
-        // stepFactor × stepFactor × stepFactor × stepFactor = zoomLeft
-        let stepFactor = Math.pow(this.state.zoomLeft, 0.25);
-
-        // once less than 0.1 % is left, apply the rest in one go and stop
-        const almostDone = Math.abs(this.state.zoomLeft - 1) < 0.001;
-        if (almostDone) stepFactor = this.state.zoomLeft;
-
-        this.zoomAtPointer(pointer.x, pointer.y, stepFactor);
-        this.state.zoomLeft = this.state.zoomLeft / stepFactor;
-
-        if (!almostDone) {
-            this.state.zoomFrameRequested = true;
-            requestAnimationFrame(() => this.zoomFrame());
-        }
+        this.zoomAtPointer(pointerX, pointerY, zoomFactor);
     },
 
     zoomAtPointer(pointerX, pointerY, zoomFactor) {
