@@ -76,8 +76,14 @@ const VectorApp = {
     init() {
         this.setupElementsHandles();
         this.attachEvents();
-        this.setupCanvas();                 
-        this.draw();                 
+        this.fitToWindow();
+    },
+
+    // used at the start and after every window resize
+    fitToWindow() {
+        this.setupCanvas();
+        this.resetZoom(); // needs the canvas size, so it comes after setupCanvas
+        this.draw();
     },
 
     worldToScreen(worldPoint) {
@@ -121,11 +127,13 @@ const VectorApp = {
         canvas.height = Math.floor(cssH * dpr);
 
         this.elements.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    },
 
-        const desiredCells = 14;                        
-        const pixelsPerCell = Math.min(cssW, cssH) / desiredCells;
+    // choose the scale that shows 14 grid cells along the shorter side of the canvas
+    resetZoom() {
+        const desiredCells = 14;
+        const pixelsPerCell = Math.min(this.state.cssWidth, this.state.cssHeight) / desiredCells;
         Camera.setScale(pixelsPerCell / this.config.worldGridSize);
-        this.draw();
     },
 
     clear() {
@@ -462,9 +470,9 @@ const VectorApp = {
     // ---- window resize
 
     onResize() {
-        // wait until resizing pauses for 50 ms, then size the canvas again
+        // wait until resizing pauses for 50 ms, then fit everything to the new size
         clearTimeout(this._resizeTimer);
-        this._resizeTimer = setTimeout(() => this.setupCanvas(), 50);
+        this._resizeTimer = setTimeout(() => this.fitToWindow(), 50);
     }
 };
 
