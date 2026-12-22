@@ -1,5 +1,16 @@
 "use strict";
 
+// The data: where the point is, in world units. Knows nothing about drawing or input.
+// Everyone may read Model.point, but only the methods here change it.
+const Model = {
+    point: { x: 90, y: -120 },
+
+    movePointTo(x, y) {
+        this.point.x = x;
+        this.point.y = y;
+    }
+};
+
 const VectorApp = {
     // Holds constants / app settings that usually don’t change at runtime
     config: {
@@ -14,7 +25,6 @@ const VectorApp = {
 
     // Holds dynamic values that change during execution
     state: {
-        point: { x: 90, y: -120 },
         draggingPoint: false,
         draggingPan: false,
         lastPointer: null,
@@ -108,8 +118,8 @@ const VectorApp = {
     draw() {
         this.clear();
         this.drawGridAndAxes();
-        this.drawVector({ x: 0, y: 0 }, this.state.point);
-        this.drawPoint(this.state.point);
+        this.drawVector({ x: 0, y: 0 }, Model.point);
+        this.drawPoint(Model.point);
         this.drawLabels();
     },
 
@@ -359,15 +369,14 @@ const VectorApp = {
     isNearPoint(clientX, clientY) {
         // distance between the press and the point, in CSS px
         const world = this.clientToWorld(clientX, clientY);
-        const distanceX = (world.x - this.state.point.x) * this.viewport.scale;
-        const distanceY = (world.y - this.state.point.y) * this.viewport.scale;
+        const distanceX = (world.x - Model.point.x) * this.viewport.scale;
+        const distanceY = (world.y - Model.point.y) * this.viewport.scale;
         return Math.hypot(distanceX, distanceY) <= this.config.pointSize * 1.5;
     },
 
     movePointTo(clientX, clientY) {
         const world = this.clientToWorld(clientX, clientY);
-        this.state.point.x = world.x;
-        this.state.point.y = world.y;
+        Model.movePointTo(world.x, world.y);
         this.draw();
     },
 
