@@ -343,7 +343,7 @@ const VectorApp = {
         this.state.lastPointer = { x: ev.clientX, y: ev.clientY };
 
         if (this.state.draggingPoint) {
-            this.movePointTo(ev.clientX, ev.clientY);
+            this.dragPointTo(ev.clientX, ev.clientY);
         } else {
             this.panCamera(pointerMoveX, pointerMoveY);
         }
@@ -374,7 +374,7 @@ const VectorApp = {
         return Math.hypot(distanceX, distanceY) <= this.config.pointSize * 1.5;
     },
 
-    movePointTo(clientX, clientY) {
+    dragPointTo(clientX, clientY) {
         const world = this.clientToWorld(clientX, clientY);
         Model.movePointTo(world.x, world.y);
         this.draw();
