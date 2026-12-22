@@ -11,6 +11,32 @@ const Model = {
     }
 };
 
+// Which part of the world we look at, and how close. Knows nothing about drawing or input.
+// Everyone may read center and scale, but only the methods here change them.
+const Camera = {
+    center: { x: 0, y: 0 }, // the world point in the middle of the canvas
+    scale: 1,               // how many CSS px one world unit takes
+
+    // move the camera by a distance in world units
+    moveBy(worldX, worldY) {
+        this.center.x = this.center.x + worldX;
+        this.center.y = this.center.y + worldY;
+    },
+
+    // multiply the scale, but stay between the limits
+    zoomBy(zoomFactor) {
+        const minScale = 0.02;
+        const maxScale = 200;
+        const newScale = this.scale * zoomFactor;
+        this.scale = Math.max(minScale, Math.min(maxScale, newScale));
+    },
+
+    // set the scale directly (used when the canvas gets its size)
+    setScale(newScale) {
+        this.scale = newScale;
+    }
+};
+
 const VectorApp = {
     // Holds constants / app settings that usually don’t change at runtime
     config: {
@@ -41,11 +67,6 @@ const VectorApp = {
         heading: null
     },
 
-    viewport: {
-        center: { x: 0, y: 0 },
-        scale: 1   
-    },
-
     setupElementsHandles() {
         this.elements.canvas = document.getElementById('canvas');
         this.elements.ctx = this.elements.canvas.getContext('2d');
@@ -60,8 +81,8 @@ const VectorApp = {
     },
 
     worldToScreen(worldPoint) {
-        const { x: viewportCenterX, y: viewportCenterY } = this.viewport.center;
-        const scale = this.viewport.scale;
+        const { x: viewportCenterX, y: viewportCenterY } = Camera.center;
+        const scale = Camera.scale;
         
         const screenX = (worldPoint.x - viewportCenterX) * scale + this.state.cssWidth / 2;
         const screenY = this.state.cssHeight / 2 - (worldPoint.y - viewportCenterY) * scale;
@@ -69,8 +90,8 @@ const VectorApp = {
     },
 
     screenToWorld(screenPt) {
-        const { x: viewportCenterX, y: viewportCenterY } = this.viewport.center;
-        const scale = this.viewport.scale;
+        const { x: viewportCenterX, y: viewportCenterY } = Camera.center;
+        const scale = Camera.scale;
 
         const worldX = (screenPt.x - this.state.cssWidth / 2) / scale + viewportCenterX;
         const worldY = (this.state.cssHeight / 2 - screenPt.y) / scale + viewportCenterY;
@@ -103,7 +124,7 @@ const VectorApp = {
 
         const desiredCells = 14;                        
         const pixelsPerCell = Math.min(cssW, cssH) / desiredCells;
-        this.viewport.scale = pixelsPerCell / this.config.worldGridSize;
+        Camera.setScale(pixelsPerCell / this.config.worldGridSize);
         this.draw();
     },
 
@@ -229,7 +250,7 @@ const VectorApp = {
         const ctx = this.elements.ctx;
         // arrowhead size in CSS px, like the point radius: the same size on every screen and at every zoom
         const headCssPx = 12;
-        const headWorld = headCssPx / this.viewport.scale; // the same length in world units
+        const headWorld = headCssPx / Camera.scale; // the same length in world units
         const angle = Math.atan2(to.y - from.y, to.x - from.x);
         const proj = headWorld * Math.cos(Math.PI / 6);
 
@@ -290,13 +311,13 @@ const VectorApp = {
     },
 
     worldBounds() {
-        const halfW = (this.state.cssWidth / 2) / this.viewport.scale;
-        const halfH = (this.state.cssHeight / 2) / this.viewport.scale;
+        const halfW = (this.state.cssWidth / 2) / Camera.scale;
+        const halfH = (this.state.cssHeight / 2) / Camera.scale;
         return {
-            left: this.viewport.center.x - halfW,
-            right: this.viewport.center.x + halfW,
-            top: this.viewport.center.y + halfH,
-            bottom: this.viewport.center.y - halfH
+            left: Camera.center.x - halfW,
+            right: Camera.center.x + halfW,
+            top: Camera.center.y + halfH,
+            bottom: Camera.center.y - halfH
         };
     },
 
@@ -369,8 +390,8 @@ const VectorApp = {
     isNearPoint(clientX, clientY) {
         // distance between the press and the point, in CSS px
         const world = this.clientToWorld(clientX, clientY);
-        const distanceX = (world.x - Model.point.x) * this.viewport.scale;
-        const distanceY = (world.y - Model.point.y) * this.viewport.scale;
+        const distanceX = (world.x - Model.point.x) * Camera.scale;
+        const distanceY = (world.y - Model.point.y) * Camera.scale;
         return Math.hypot(distanceX, distanceY) <= this.config.pointSize * 1.5;
     },
 
@@ -384,16 +405,15 @@ const VectorApp = {
         // (step 1, the pointer move, is measured in onPointerMove)
 
         // 2. the same movement in world units (world y grows upward, so y flips)
-        const worldMoveX = pointerMoveX / this.viewport.scale;
-        const worldMoveY = -pointerMoveY / this.viewport.scale;
+        const worldMoveX = pointerMoveX / Camera.scale;
+        const worldMoveY = -pointerMoveY / Camera.scale;
 
         // 3. the camera moves the opposite way, so the world appears to follow the pointer
         const cameraMoveX = -worldMoveX;
         const cameraMoveY = -worldMoveY;
 
         // 4. new camera = old camera + camera move
-        this.viewport.center.x = this.viewport.center.x + cameraMoveX;
-        this.viewport.center.y = this.viewport.center.y + cameraMoveY;
+        Camera.moveBy(cameraMoveX, cameraMoveY);
 
         this.draw();
     },
@@ -423,11 +443,8 @@ const VectorApp = {
         // 3. the world point at the pointer, converted with the OLD scale
         const worldPointOldScale = this.screenToWorld({ x: pointerX, y: pointerY });
 
-        // 4. new scale, kept between the limits
-        const minScale = 0.02;
-        const maxScale = 200;
-        const newScale = this.viewport.scale * zoomFactor;
-        this.viewport.scale = Math.max(minScale, Math.min(maxScale, newScale));
+        // 4. new scale (Camera keeps it between the limits)
+        Camera.zoomBy(zoomFactor);
 
         // 5. the same pointer converted again: screenToWorld now uses the NEW scale (camera not moved yet)
         const worldPointNewScale = this.screenToWorld({ x: pointerX, y: pointerY });
@@ -437,8 +454,7 @@ const VectorApp = {
         const cameraMoveY = worldPointOldScale.y - worldPointNewScale.y;
 
         // 7. new camera = old camera + camera move
-        this.viewport.center.x = this.viewport.center.x + cameraMoveX;
-        this.viewport.center.y = this.viewport.center.y + cameraMoveY;
+        Camera.moveBy(cameraMoveX, cameraMoveY);
 
         this.draw();
     },
