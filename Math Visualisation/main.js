@@ -37,7 +37,9 @@ const Camera = {
     }
 };
 
-const VectorApp = {
+// Turns the model into pixels: canvas, conversions between world and screen, drawing.
+// Reads Model and Camera, but never changes them.
+const View = {
     // Holds constants / app settings that usually don’t change at runtime
     config: {
         worldGridSize: 50,         
@@ -49,13 +51,8 @@ const VectorApp = {
         labelColor: "#cbd5e1"
     },
 
-    // Holds dynamic values that change during execution
+    // the size of the canvas, measured in setupCanvas
     state: {
-        draggingPoint: false,
-        draggingPan: false,
-        lastPointer: null,
-        pointerId: null,
-
         cssWidth: 0,
         cssHeight: 0,
         dpr: 1
@@ -71,19 +68,6 @@ const VectorApp = {
         this.elements.canvas = document.getElementById('canvas');
         this.elements.ctx = this.elements.canvas.getContext('2d');
         this.elements.heading = document.querySelector("#data-block h1");
-    },
-
-    init() {
-        this.setupElementsHandles();
-        this.attachEvents();
-        this.fitToWindow();
-    },
-
-    // used at the start and after every window resize
-    fitToWindow() {
-        this.setupCanvas();
-        this.resetZoom(); // needs the canvas size, so it comes after setupCanvas
-        this.draw();
     },
 
     worldToScreen(worldPoint) {
@@ -127,13 +111,6 @@ const VectorApp = {
         canvas.height = Math.floor(cssH * dpr);
 
         this.elements.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    },
-
-    // choose the scale that shows 14 grid cells along the shorter side of the canvas
-    resetZoom() {
-        const desiredCells = 14;
-        const pixelsPerCell = Math.min(this.state.cssWidth, this.state.cssHeight) / desiredCells;
-        Camera.setScale(pixelsPerCell / this.config.worldGridSize);
     },
 
     clear() {
@@ -329,11 +306,42 @@ const VectorApp = {
             top: Camera.center.y + halfH,
             bottom: Camera.center.y - halfH
         };
+    }
+};
+
+// Handles the input: changes Model or Camera, then asks View to draw.
+const VectorApp = {
+    // Holds the values of the drag that is going on right now
+    state: {
+        draggingPoint: false,
+        draggingPan: false,
+        lastPointer: null,
+        pointerId: null
+    },
+
+    init() {
+        View.setupElementsHandles();
+        this.attachEvents();
+        this.fitToWindow();
+    },
+
+    // used at the start and after every window resize
+    fitToWindow() {
+        View.setupCanvas();
+        this.resetZoom(); // needs the canvas size, so it comes after setupCanvas
+        View.draw();
+    },
+
+    // choose the scale that shows 14 grid cells along the shorter side of the canvas
+    resetZoom() {
+        const desiredCells = 14;
+        const pixelsPerCell = Math.min(View.state.cssWidth, View.state.cssHeight) / desiredCells;
+        Camera.setScale(pixelsPerCell / View.config.worldGridSize);
     },
 
     attachEvents() {
         // which element listens to which event; each handler is a method below
-        const canvas = this.elements.canvas;
+        const canvas = View.elements.canvas;
 
         // let the canvas receive touch drags instead of the browser scrolling or zooming the page
         canvas.style.touchAction = "none";
@@ -350,7 +358,7 @@ const VectorApp = {
 
     onPointerDown(ev) {
         // keep receiving this pointer's events even when it leaves the canvas
-        this.elements.canvas.setPointerCapture(ev.pointerId);
+        View.elements.canvas.setPointerCapture(ev.pointerId);
         this.state.pointerId = ev.pointerId;
 
         if (this.isNearPoint(ev.clientX, ev.clientY)) {
@@ -399,16 +407,16 @@ const VectorApp = {
 
     isNearPoint(clientX, clientY) {
         // distance between the press and the point, in CSS px
-        const world = this.clientToWorld(clientX, clientY);
+        const world = View.clientToWorld(clientX, clientY);
         const distanceX = (world.x - Model.point.x) * Camera.scale;
         const distanceY = (world.y - Model.point.y) * Camera.scale;
-        return Math.hypot(distanceX, distanceY) <= this.config.pointSize * 1.5;
+        return Math.hypot(distanceX, distanceY) <= View.config.pointSize * 1.5;
     },
 
     dragPointTo(clientX, clientY) {
-        const world = this.clientToWorld(clientX, clientY);
+        const world = View.clientToWorld(clientX, clientY);
         Model.movePointTo(world.x, world.y);
-        this.draw();
+        View.draw();
     },
 
     panCamera(pointerMoveX, pointerMoveY) {
@@ -425,7 +433,7 @@ const VectorApp = {
         // 4. new camera = old camera + camera move
         Camera.moveBy(cameraMoveX, cameraMoveY);
 
-        this.draw();
+        View.draw();
     },
 
     // ---- wheel: every wheel event is one complete zoom step
@@ -442,7 +450,7 @@ const VectorApp = {
         const zoomFactor = Math.pow(zoomPerPixel, -ev.deltaY);
 
         // 2. where the pointer is on the canvas, in CSS px
-        const rect = this.elements.canvas.getBoundingClientRect();
+        const rect = View.elements.canvas.getBoundingClientRect();
         const pointerX = ev.clientX - rect.left;
         const pointerY = ev.clientY - rect.top;
 
@@ -451,13 +459,13 @@ const VectorApp = {
 
     zoomAtPointer(pointerX, pointerY, zoomFactor) {
         // 3. the world point at the pointer, converted with the OLD scale
-        const worldPointOldScale = this.screenToWorld({ x: pointerX, y: pointerY });
+        const worldPointOldScale = View.screenToWorld({ x: pointerX, y: pointerY });
 
         // 4. new scale (Camera keeps it between the limits)
         Camera.zoomBy(zoomFactor);
 
         // 5. the same pointer converted again: screenToWorld now uses the NEW scale (camera not moved yet)
-        const worldPointNewScale = this.screenToWorld({ x: pointerX, y: pointerY });
+        const worldPointNewScale = View.screenToWorld({ x: pointerX, y: pointerY });
 
         // 6. camera move that makes the pointer show worldPointOldScale again (old − new)
         const cameraMoveX = worldPointOldScale.x - worldPointNewScale.x;
@@ -466,7 +474,7 @@ const VectorApp = {
         // 7. new camera = old camera + camera move
         Camera.moveBy(cameraMoveX, cameraMoveY);
 
-        this.draw();
+        View.draw();
     },
 
     // ---- window resize
