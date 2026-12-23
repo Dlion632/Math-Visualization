@@ -310,7 +310,7 @@ const View = {
 };
 
 // Handles the input: changes Model or Camera, then asks View to draw.
-const VectorApp = {
+const Controller = {
     // Holds the values of the drag that is going on right now
     state: {
         draggingPoint: false,
@@ -486,5 +486,5 @@ const VectorApp = {
     }
 };
 
-document.addEventListener("DOMContentLoaded", () => VectorApp.init());
+document.addEventListener("DOMContentLoaded", () => Controller.init());
 
