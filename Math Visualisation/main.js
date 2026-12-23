@@ -271,6 +271,7 @@ const VectorApp = {
         const pFrom = this.worldToScreen(from);
         const pLineEnd = this.worldToScreen(lineEnd);
 
+        ctx.save(); // the round line ends are only for this line, not for the grid drawn next time
         ctx.beginPath();
         ctx.moveTo(pFrom.x, pFrom.y);
         ctx.lineTo(pLineEnd.x, pLineEnd.y);
@@ -278,6 +279,7 @@ const VectorApp = {
         ctx.lineWidth = Math.max(3 / this.state.dpr, 1);
         ctx.lineCap = "round";
         ctx.stroke();
+        ctx.restore();
 
         // arrowhead (filled triangle)
         const tip = this.worldToScreen(to);
